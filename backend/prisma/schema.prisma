@@ -1,0 +1,296 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── SETTINGS ───────────────────────────────────────────────────────────────
+
+model Settings {
+  id              String  @id @default("singleton")
+  companyName     String  @default("")
+  legalForm       String  @default("")
+  address         String  @default("")
+  zipCode         String  @default("")
+  city            String  @default("")
+  country         String  @default("France")
+  siret           String  @default("")
+  apeCode         String  @default("")
+  vatNumber       String  @default("")
+  vatExempt       Boolean @default(true)
+  email           String  @default("")
+  phone           String  @default("")
+  website         String  @default("")
+  iban            String  @default("")
+  bic             String  @default("")
+  paymentTerms    String  @default("Paiement à 30 jours")
+  penaltyRate     String  @default("Taux d'intérêt légal en vigueur")
+  recoveryFee     String  @default("40")
+  vatExemptMention String @default("TVA non applicable, art. 293 B du CGI")
+  invoiceFooter   String  @default("")
+}
+
+// ─── CRM ────────────────────────────────────────────────────────────────────
+
+model Client {
+  id          String   @id @default(cuid())
+  name        String
+  email       String?  @unique
+  phone       String?
+  company     String?
+  address     String?
+  zipCode     String?
+  city        String?
+  country     String?
+  siret       String?
+  vatNumber   String?
+  portalToken String?  @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  contacts      Contact[]
+  notes         Note[]
+  deals         Deal[]
+  subscriptions Subscription[]
+  tasks         Task[]
+  projects      Project[]
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  firstName String
+  lastName  String
+  email     String?
+  phone     String?
+  role      String?
+  clientId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  content   String
+  clientId  String
+  createdAt DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+}
+
+// ─── DEALS ──────────────────────────────────────────────────────────────────
+
+enum DealStatus {
+  LEAD
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+model Deal {
+  id        String     @id @default(cuid())
+  title     String
+  value     Float      @default(0)
+  status    DealStatus @default(LEAD)
+  clientId  String
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  quote  Quote?
+  tasks  Task[]
+}
+
+// ─── QUOTES ─────────────────────────────────────────────────────────────────
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  ACCEPTED
+  REJECTED
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  dealId        String      @unique
+  number        String      @unique
+  status        QuoteStatus @default(DRAFT)
+  validUntil    DateTime?
+  taxRate       Float       @default(0)
+  discount      Float       @default(0)
+  discountType  String      @default("percent")
+  paymentTerms  String?
+  deliveryTerms String?
+  notes         String?     @db.Text
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  deal      Deal       @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  lineItems LineItem[]
+  invoice   Invoice?
+}
+
+model LineItem {
+  id              String  @id @default(cuid())
+  description     String
+  detail          String? @db.Text
+  quantity        Float   @default(1)
+  unit            String  @default("forfait")
+  unitPrice       Float
+  discount        Float   @default(0)
+  isRecurring     Boolean @default(false)
+  billingInterval String  @default("MONTHLY")
+  quoteId         String
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+}
+
+// ─── SUBSCRIPTIONS ──────────────────────────────────────────────────────────
+
+enum BillingInterval {
+  MONTHLY
+  QUARTERLY
+  BIANNUAL
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+model Subscription {
+  id              String             @id @default(cuid())
+  clientId        String
+  label           String
+  description     String?
+  amount          Float
+  interval        BillingInterval    @default(MONTHLY)
+  status          SubscriptionStatus @default(ACTIVE)
+  startDate       DateTime           @default(now())
+  nextBillingDate DateTime
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  client   Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
+}
+
+// ─── INVOICES ───────────────────────────────────────────────────────────────
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  quoteId        String?       @unique
+  subscriptionId String?
+  number       String        @unique
+  status       InvoiceStatus @default(DRAFT)
+  issueDate    DateTime      @default(now())
+  dueDate      DateTime?
+  notes        String?       @db.Text
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  quote        Quote?        @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  payments     Payment[]
+}
+
+// ─── PROJECTS ───────────────────────────────────────────────────────────────
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum ProjectPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Project {
+  id          String          @id @default(cuid())
+  title       String
+  description String?         @db.Text
+  status      ProjectStatus   @default(ACTIVE)
+  priority    ProjectPriority @default(MEDIUM)
+  deadline    DateTime?
+  clientId    String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  tasks  Task[]
+}
+
+// ─── TASKS ──────────────────────────────────────────────────────────────────
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  title       String
+  description String?      @db.Text
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?
+  clientId    String?
+  dealId      String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  projectId   String?
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  client  Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  deal    Deal?    @relation(fields: [dealId],   references: [id], onDelete: SetNull)
+}
+
+// ─── PAYMENTS ───────────────────────────────────────────────────────────────
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  CARD
+  CASH
+  CHECK
+  OTHER
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  invoiceId String
+  amount    Float
+  method    PaymentMethod @default(BANK_TRANSFER)
+  paidAt    DateTime      @default(now())
+  reference String?
+  createdAt DateTime      @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
